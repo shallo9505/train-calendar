@@ -10,10 +10,17 @@
 <div class="summary" id="summary"></div><div id="grid"></div>
 <p>시간 또는 상태를 바꾸면 이 기기에 자동 저장됩니다. 상태·시간 칸을 더블클릭하면 초기화됩니다.</p>
 <div class="tools"><button id="github">GitHub 자동 백업</button><button id="backup">백업 파일 저장</button><button id="restore">백업 파일 불러오기</button><input id="file" type="file" accept="application/json" hidden></div>
-<section id="gitPanel" class="panel" hidden><h2>비공개 GitHub 자동 백업</h2><p class="hint">토큰은 이 브라우저 탭의 세션에만 보관됩니다. 웹사이트·백업 파일·Git 저장소에는 저장하지 않습니다.</p><div class="form"><label>GitHub 아이디<input id="owner" autocomplete="off" maxlength="39" value="shallo9505"></label><label>비공개 저장소<input id="repo" autocomplete="off" maxlength="100" value="train-calendar-private"></label><label>브랜치<input id="branch" autocomplete="off" maxlength="200" value="main"></label><label class="token">Fine-grained 개인 액세스 토큰<input id="token" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="github_pat_…" maxlength="512"></label></div><div class="actions"><button id="connect">연결하고 최신 기록 확인</button><button id="sync" disabled>지금 동기화</button><button id="disconnect" disabled>연결 해제</button></div><div id="gitStatus" class="status" role="status"></div><div id="conflict" class="panel conflict" hidden><strong>동기화 충돌: 원격과 이 기기의 기록이 모두 변경되었습니다.</strong><p class="hint">자동으로 어느 쪽도 덮어쓰지 않았습니다. 선택 전 현재 기기 기록은 파일로 내려받아 보관할 수 있습니다.</p><div class="actions"><button id="downloadConflict">현재 기기 기록 받기</button><button id="useRemote">GitHub 기록으로 교체</button><button id="useLocal">현재 기록으로 GitHub 갱신</button></div></div><details><summary>처음 한 번만 설정</summary><ol class="hint"><li>GitHub에서 <b>train-calendar-private</b> 저장소를 <b>Private</b>로 만들고 README를 추가하세요.</li><li>GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens에서 토큰을 만들고, 이 저장소만 선택한 뒤 <b>Contents: Read and write</b> 권한을 주세요.</li><li>위 정보를 입력해 연결하면 <code>backups/train-calendar.json</code> 파일에 자동 저장됩니다.</li><li>다른 기기에서는 같은 웹 주소를 열고 같은 저장소와 새 토큰을 연결하세요.</li></ol></details></section>
+<section id="gitPanel" class="panel" hidden>
+<h2>비공개 GitHub 자동 백업</h2>
+<p class="hint">GitHub 계정으로 로그인하면 이 기기의 기록을 비공개 저장소와 동기화합니다.</p>
+<div class="actions"><button id="connect">GitHub로 로그인</button><button id="sync" disabled>지금 동기화</button><button id="disconnect" disabled>로그아웃</button></div>
+<div id="gitStatus" class="status" role="status"></div>
+<div id="conflict" class="panel conflict" hidden><strong>동기화 확인</strong>
+<p class="hint">현재 기기 기록을 파일로 보관한 뒤 사용할 기록을 선택할 수 있습니다.</p>
+<div class="actions"><button id="downloadConflict">현재 기기 기록 받기</button><button id="useRemote">GitHub 기록 불러오기</button><button id="useLocal">현재 기록을 GitHub에 저장</button></div></div></section>
 </main>
 <script>
-const LOCAL_KEY='commute-train-v2',CONFIG_KEY='commute-train-github-config',SESSION_KEY='commute-train-github-session',PATH='backups/train-calendar.json';
+const LOCAL_KEY='commute-train-v2';
 const HOLIDAYS={
   2026:{'01-01':'신정','02-16':'설 연휴','02-17':'설날','02-18':'설 연휴','03-01':'3·1절','03-02':'대체공휴일','05-05':'어린이날','05-24':'부처님오신날','05-25':'대체공휴일','06-03':'지방선거','06-06':'현충일','08-15':'광복절','08-17':'대체공휴일','09-24':'추석 연휴','09-25':'추석','09-26':'추석 연휴','10-03':'개천절','10-05':'대체공휴일','10-09':'한글날','12-25':'성탄절'},
   2027:{'01-01':'신정','02-06':'설 연휴','02-07':'설날','02-08':'설 연휴','02-09':'대체공휴일','03-01':'3·1절','05-01':'노동절','05-03':'대체공휴일','05-05':'어린이날','05-13':'부처님오신날','06-06':'현충일','07-17':'제헌절','07-19':'대체공휴일','08-15':'광복절','08-16':'대체공휴일','09-14':'추석 연휴','09-15':'추석','09-16':'추석 연휴','10-03':'개천절','10-04':'대체공휴일','10-09':'한글날','10-11':'대체공휴일','12-25':'성탄절','12-27':'대체공휴일'},
@@ -21,7 +28,7 @@ const HOLIDAYS={
 };
 const FIXED_HOLIDAYS={'01-01':'신정','03-01':'3·1절','05-05':'어린이날','06-06':'현충일','08-15':'광복절','10-03':'개천절','10-09':'한글날','12-25':'성탄절'};
 const holidayName=(year,month,day)=>HOLIDAYS[year]?.[`${pad(month+1)}-${pad(day)}`]||FIXED_HOLIDAYS[`${pad(month+1)}-${pad(day)}`]||'';
-let data={},now=new Date(),year=now.getFullYear(),month=now.getMonth(),client=null,baseText=null,remote=null,syncTimer=0,busy=false;
+let data={},now=new Date(),year=now.getFullYear(),month=now.getMonth();
 const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0'),dateKey=(y,m,d)=>`${y}-${pad(m+1)}-${pad(d)}`,text=()=>JSON.stringify(data);
 function cleanTime(value){const m=String(value||'').trim().match(/^(?:([01]?\d|2[0-3])\s*:?\s*([0-5]\d))$/);return m?`${pad(Number(m[1]))}:${m[2]}`:''}
 function cleanData(value){if(!value||typeof value!=='object'||Array.isArray(value))return{};const out={};for(const [k,x] of Object.entries(value)){if(!/^\d{4}-\d{2}-\d{2}-(am|pm)$/.test(k)||!x||typeof x!=='object')continue;const time=cleanTime(x.time),status=['','done','pending','cancelled'].includes(x.status)?x.status:'';if(time||status)out[k]={time,status}}return out}
@@ -31,12 +38,223 @@ function setStatus(message,kind=''){const el=$('gitStatus');el.textContent=messa
 function persist(){try{localStorage.setItem(LOCAL_KEY,text())}catch{setStatus('이 기기 저장에 실패했습니다. 백업 파일을 내려받으세요.','error')}summary();scheduleSync()}
 function summary(){let a=0,b=0,commute=0,returnTrip=0;Object.entries(data).filter(([k])=>k.startsWith(`${year}-${pad(month+1)}-`)).forEach(([k,v])=>{if(v.status==='done'){a++;if(k.endsWith('-am'))commute++;else returnTrip++}if(v.status==='pending')b++});const won=n=>n.toLocaleString('ko-KR')+'원';$('summary').innerHTML=`<span>○ 예매완료 ${a}건</span><span>△ 예약중 ${b}건</span><span>출근 ${commute}건 · ${won(commute*7200)}</span><span>퇴근 ${returnTrip}건 · ${won(returnTrip*4900)}</span><span><b>총 예매 금액 ${won(commute*7200+returnTrip*4900)}</b></span>`}
 function render(){$('month').textContent=`${year}년 ${month+1}월`;$('grid').replaceChildren();for(const [i,s] of [...'일월화수목금토'].entries()){let el=document.createElement('div');el.className='weekday '+(i===0?'sun':i===6?'sat':'');el.textContent=s;$('grid').append(el)}let first=new Date(year,month,1).getDay(),last=new Date(year,month+1,0).getDate(),todayKey=dateKey(now.getFullYear(),now.getMonth(),now.getDate());for(let i=0;i<first;i++){let el=document.createElement('div');el.className='day empty';$('grid').append(el)}for(let d=1;d<=last;d++){let k=dateKey(year,month,d),el=document.createElement('div'),w=(first+d-1)%7,holiday=holidayName(year,month,d),weekend=w===0||w===6,past=k<todayKey;el.className='day'+(weekend?' weekend':'')+(holiday?' holiday':'')+(past?' past':'')+(k===todayKey?' today':'');let title=document.createElement('div');title.className='date '+(w===0?'sun':w===6?'sat':'');let dayNo=document.createElement('span');dayNo.textContent=d;title.append(dayNo);if(holiday){let name=document.createElement('small');name.className='holiday-name';name.textContent=holiday;title.append(name)}el.append(title);for(let [id,label] of [['am','출근'],['pm','퇴근']]){let dk=k+'-'+id,v={...(data[dk]||{})},row=document.createElement('div');row.className='trip '+(v.status||'');let lab=document.createElement('label');lab.textContent=label;let inp=document.createElement('input');inp.placeholder='--:--';inp.value=cleanTime(v.time);let status=document.createElement('button');status.type='button';status.className='trip-status';const states=['','done','pending','cancelled'],marks={'':'–',done:'○',pending:'△',cancelled:'X'},normal=id==='am'?['07:30','07:15']:['17:54','18:10'];status.textContent=marks[v.status||''];status.setAttribute('aria-label',k+' '+label+' 예약 상태: '+status.textContent);function update(){v.time=cleanTime(inp.value);data[dk]={time:v.time,status:v.status||''};if(!v.time&&!v.status)delete data[dk];row.className='trip '+(v.status||'');status.textContent=marks[v.status||''];status.setAttribute('aria-label',k+' '+label+' 예약 상태: '+status.textContent);persist()}function reset(){inp.value='';v.status='';update()}inp.oninput=()=>{v.time=inp.value;update()};inp.onblur=()=>{inp.value=cleanTime(inp.value);update()};inp.onclick=()=>{if(v.status==='done'){inp.value=inp.value===normal[0]?normal[1]:normal[0];update()}};status.onclick=()=>{const next=states[(states.indexOf(v.status||'')+1)%states.length];v.status=next;if(next==='done'&&!cleanTime(inp.value))inp.value=normal[0];update()};inp.ondblclick=reset;row.append(lab,inp,status);el.append(row)}$('grid').append(el)}summary()}
-function config(){return {owner:$('owner').value.trim(),repo:$('repo').value.trim(),branch:$('branch').value.trim()||'main'}}function b64(s){return btoa(unescape(encodeURIComponent(s)))}function from64(s){return decodeURIComponent(escape(atob(s.replace(/\n/g,''))))}function download(name,payload){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([payload],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-class GitClient{constructor(c,t){if(!/^[\w.-]{1,39}$/.test(c.owner)||!/^[\w.-]{1,100}$/.test(c.repo)||!c.branch)throw Error('저장소 정보를 확인해 주세요.');if(!/^(github_pat_|ghp_)[A-Za-z0-9_]{10,}$/.test(t))throw Error('Fine-grained 개인 액세스 토큰을 입력해 주세요.');this.c=c;this.t=t;this.base=`https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}`;}async req(path,method='GET',body){const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),20000);try{const r=await fetch(this.base+path,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+this.t,'X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},credentials:'omit',cache:'no-store',signal:ac.signal,body:body?JSON.stringify(body):undefined});if(r.status===404)return null;if(!r.ok){let m='';try{m=(await r.json()).message||''}catch{}let e=Error(r.status===401?'GitHub 인증에 실패했습니다.':r.status===403?'저장소 권한을 확인해 주세요.':r.status===409?'원격 파일이 변경되었습니다.':`GitHub 요청 실패 (${r.status}) ${m}`);e.status=r.status;throw e}return r.json()}catch(e){if(e.name==='AbortError')throw Error('응답이 지연되어 중단했습니다. 기록은 이 기기에 남아 있습니다.');if(e.status)throw e;throw Error('네트워크에 연결할 수 없습니다. 기록은 이 기기에 남아 있으며 연결되면 다시 시도합니다.')}finally{clearTimeout(timer)}}async read(){const r=await this.req('/contents/'+PATH+'?ref='+encodeURIComponent(this.c.branch));if(!r)return null;let p;try{p=JSON.parse(from64(r.content));if(p.format!=='train-calendar'||p.version!==1||!valid(p.data))throw Error()}catch{throw Error('원격 백업 파일 형식이 올바르지 않습니다.')}return {data:cleanData(p.data),sha:r.sha,savedAt:p.savedAt||''}}async write(value,sha){const payload=JSON.stringify({format:'train-calendar',version:1,savedAt:new Date().toISOString(),data:cleanData(value)},null,2);return this.req('/contents/'+PATH,'PUT',{message:'Update train calendar backup',content:b64(payload),branch:this.c.branch,...(sha?{sha}:{})})}}
-function conflict(show){$('conflict').hidden=!show}function scheduleSync(){clearTimeout(syncTimer);if(client&&!busy&&!$('conflict').hidden){}else if(client)syncTimer=setTimeout(()=>saveRemote(false),900)}
-async function connect(){try{const c=config(),t=$('token').value.trim();client=new GitClient(c,t);localStorage.setItem(CONFIG_KEY,JSON.stringify(c));sessionStorage.setItem(SESSION_KEY,JSON.stringify({c,t}));$('sync').disabled=false;$('disconnect').disabled=false;await loadRemote()}catch(e){client=null;setStatus(e.message,'error')}}
-async function loadRemote(){try{busy=true;setStatus('GitHub 기록 확인 중…');remote=await client.read();if(!remote){baseText='';setStatus(Object.keys(data).length?'원격 백업이 없습니다. 지금 동기화하면 첫 백업을 만듭니다.':'연결됨: 새 기록을 자동 저장합니다.','ok');if(Object.keys(data).length)await saveRemote(false);return}const local=text(),remoteText=JSON.stringify(remote.data);if(!Object.keys(data).length){data=remote.data;baseText=remoteText;persist();render();setStatus('GitHub 최신 기록을 불러왔습니다.','ok');return}if(local===remoteText){baseText=remoteText;setStatus('GitHub 최신 기록과 같습니다.','ok');return}if(baseText===local){data=remote.data;baseText=remoteText;persist();render();setStatus('GitHub 최신 기록을 불러왔습니다.','ok');return}if(baseText===remoteText){await saveRemote(false);return}conflict(true);setStatus('충돌을 확인했습니다. 자동 덮어쓰기를 멈췄습니다.','error')}catch(e){setStatus(e.message,'error')}finally{busy=false}}
-async function saveRemote(force){if(!client||busy)return;try{busy=true;setStatus('저장 중…');const local=text();if(!force&&baseText!==null&&baseText!==local&&remote&&baseText!==JSON.stringify(remote.data)){conflict(true);setStatus('충돌을 확인했습니다. 자동 덮어쓰기를 멈췄습니다.','error');return}const r=await client.write(data,remote?.sha);remote={data:JSON.parse(local),sha:r.content?.sha||remote?.sha};baseText=local;conflict(false);setStatus('GitHub에 자동 저장했습니다.','ok')}catch(e){if(e.status===409){busy=false;await loadRemote();return}setStatus(e.message,'error')}finally{busy=false}}
-$('prev').onclick=()=>{let d=new Date(year,month-1,1);year=d.getFullYear();month=d.getMonth();render()};$('next').onclick=()=>{let d=new Date(year,month+1,1);year=d.getFullYear();month=d.getMonth();render()};$('today').onclick=()=>{now=new Date();year=now.getFullYear();month=now.getMonth();render()};$('github').onclick=()=>{$('gitPanel').hidden=!$('gitPanel').hidden};$('connect').onclick=connect;$('sync').onclick=()=>saveRemote(false);$('disconnect').onclick=()=>{client=null;baseText=null;remote=null;sessionStorage.removeItem(SESSION_KEY);$('token').value='';$('sync').disabled=true;$('disconnect').disabled=true;conflict(false);setStatus('연결을 해제했습니다.')};$('backup').onclick=()=>download('train-calendar-backup.json',JSON.stringify({format:'train-calendar',version:1,data},null,2));$('restore').onclick=()=>$('file').click();$('file').onchange=async()=>{try{let v=JSON.parse(await $('file').files[0].text()),next=v.format==='train-calendar'?v.data:v;if(!valid(next))throw Error();if(confirm('현재 내역을 백업 파일로 교체할까요?')){data=cleanData(next);baseText=null;persist();render()}}catch{alert('올바른 백업 파일이 아닙니다.')}$('file').value=''};$('downloadConflict').onclick=()=>$('backup').click();$('useRemote').onclick=()=>{if(remote&&confirm('현재 기기 기록을 GitHub 기록으로 교체할까요?')){data=remote.data;baseText=JSON.stringify(data);persist();render();conflict(false);setStatus('GitHub 기록으로 복원했습니다.','ok')}};$('useLocal').onclick=()=>{if(confirm('현재 기기 기록으로 GitHub 기록을 갱신할까요?')){baseText=JSON.stringify(remote?.data||{});conflict(false);saveRemote(true)}};window.addEventListener('online',()=>{if(client){setStatus('연결이 복구되었습니다. 저장을 다시 시도합니다.');scheduleSync()}});try{const c=JSON.parse(localStorage.getItem(CONFIG_KEY)||'null');if(c){$('owner').value=c.owner||'';$('repo').value=c.repo||'';$('branch').value=c.branch||'main'}const s=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');if(s?.c&&s?.t){$('owner').value=s.c.owner;$('repo').value=s.c.repo;$('branch').value=s.c.branch;$('token').value=s.t;connect()}}catch{}render();
+function download(name,payload){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([payload],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+// Load this module early, before scripts that could read the URL fragment.
+function createBackupClient({ workerOrigin, site }) {
+  const endpoint = new URL(workerOrigin).origin;
+  const sessionKey = 'personal-backup-session:' + site;
+  const nonceKey = 'personal-backup-nonce:' + site;
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  if (fragment.has('backup_session')) {
+    const session = fragment.get('backup_session');
+    history.replaceState(history.state, '', location.pathname + location.search);
+    const nonce = sessionStorage.getItem(nonceKey);
+    sessionStorage.removeItem(nonceKey);
+    if (nonce && nonce === fragment.get('nonce')) sessionStorage.setItem(sessionKey, session);
+  }
+
+  async function call(resource, options = {}) {
+    const session = sessionStorage.getItem(sessionKey);
+    if (!session) throw Object.assign(new Error('GitHub 로그인이 필요합니다.'), { status: 401 });
+    const response = await fetch(endpoint + '/api/' + encodeURIComponent(site) + '/' + resource, {
+      ...options,
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(20_000),
+      headers: { Authorization: 'Bearer ' + session, ...options.headers }
+    });
+    if (response.status === 401) sessionStorage.removeItem(sessionKey);
+    const payload = await response.json();
+    if (!response.ok) throw Object.assign(new Error(payload.error), { status: response.status });
+    return payload;
+  }
+
+  return {
+    login() {
+      const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      sessionStorage.setItem(nonceKey, nonce);
+      location.assign(endpoint + '/auth/login?' + new URLSearchParams({ site, nonce }));
+    },
+    logout() { sessionStorage.removeItem(sessionKey); },
+    me() { return call('me'); },
+    read() { return call('backup'); },
+    write(backup, sha) {
+      return call('backup', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backup, sha })
+      });
+    }
+  };
+}
+
+const BASE_KEY = 'commute-train-oauth-baseline';
+const cloud = createBackupClient({
+  workerOrigin: 'https://personal-backup-auth.tpfks9505.workers.dev',
+  site: 'train-calendar'
+});
+try { sessionStorage.removeItem('commute-train-github-session'); } catch {}
+let connected = false;
+let pendingConflict = null;
+let syncTimer = 0;
+let busy = false;
+let queued = false;
+
+function snapshot(records) {
+  return JSON.stringify(Object.fromEntries(Object.entries(records).sort(([a], [b]) => a.localeCompare(b))));
+}
+
+function lastSha() {
+  try {
+    const base = JSON.parse(localStorage.getItem(BASE_KEY) || 'null');
+    return base && typeof base.text === 'string' && /^[0-9a-f]{40}$/.test(base.sha) ? base : null;
+  } catch { return null; }
+}
+
+function remember(records, sha) {
+  try { localStorage.setItem(BASE_KEY, JSON.stringify({ text: snapshot(records), sha })); } catch {}
+}
+
+function controls() {
+  $('connect').disabled = connected || busy;
+  $('sync').disabled = !connected || busy;
+  $('disconnect').disabled = !connected || busy;
+  $('conflict').hidden = !pendingConflict;
+  $('useRemote').disabled = busy || !pendingConflict?.records;
+  $('useLocal').disabled = busy || !pendingConflict;
+}
+
+function scheduleSync() {
+  if (!connected || pendingConflict) return;
+  clearTimeout(syncTimer);
+  if (busy) { queued = true; return; }
+  syncTimer = setTimeout(syncRemote, 900);
+}
+
+function replaceLocal(records, sha) {
+  if (snapshot(data) !== snapshot(records) && Object.keys(data).length) {
+    localStorage.setItem(LOCAL_KEY + '-before-cloud-restore', JSON.stringify(data));
+  }
+  localStorage.setItem(LOCAL_KEY, JSON.stringify(records));
+  data = records;
+  remember(records, sha);
+  render();
+}
+
+function chooseAction(local, remote, base, sha) {
+  if (remote === null) return base ? 'conflict' : 'create';
+  if (local === remote) return 'same';
+  if (base && base.sha === sha) return 'push';
+  if (base && base.text === local) return 'pull';
+  if (!base && local === '{}') return 'pull';
+  return 'conflict';
+}
+
+async function push(sha) {
+  const records = cleanData(data);
+  setStatus('저장 중…');
+  const saved = await cloud.write({ format: 'train-calendar', version: 1,
+    savedAt: new Date().toISOString(), data: records }, sha);
+  if (!/^[0-9a-f]{40}$/.test(saved.sha)) throw Error('저장 결과를 확인할 수 없습니다.');
+  remember(records, saved.sha);
+  pendingConflict = null;
+  setStatus('GitHub에 자동 저장했습니다.', 'ok');
+}
+
+async function syncRemote(resolution) {
+  if (!connected || busy) return;
+  clearTimeout(syncTimer);
+  busy = true;
+  controls();
+  try {
+    if (resolution === 'local' && pendingConflict) {
+      await push(pendingConflict.sha);
+      return;
+    }
+    if (resolution === 'remote' && pendingConflict?.records) {
+      replaceLocal(pendingConflict.records, pendingConflict.sha);
+      pendingConflict = null;
+      setStatus('GitHub 기록으로 복원했습니다.', 'ok');
+      return;
+    }
+    const { backup, sha } = await cloud.read();
+    if (backup !== null && (backup?.format !== 'train-calendar' || backup.version !== 1 ||
+        !valid(backup.data) || !/^[0-9a-f]{40}$/.test(sha))) {
+      throw Error('GitHub 백업 형식을 확인하세요.');
+    }
+    if (backup === null && sha !== null) throw Error('GitHub 백업 상태를 확인할 수 없습니다.');
+    const records = backup === null ? null : cleanData(backup.data);
+    const base = lastSha();
+    const action = chooseAction(snapshot(data), records === null ? null : snapshot(records), base, sha);
+    pendingConflict = null;
+    if (action === 'conflict') {
+      pendingConflict = { records, sha };
+      $('gitPanel').hidden = false;
+      setStatus(records ? '기기와 GitHub 기록이 다릅니다. 사용할 기록을 선택해 주세요.'
+        : '기존 GitHub 백업을 찾을 수 없습니다. 현재 기록으로 새로 만들 수 있습니다.', 'error');
+    } else if (action === 'pull') {
+      replaceLocal(records, sha);
+      setStatus('GitHub 최신 기록을 불러왔습니다.', 'ok');
+    } else if (action === 'same') {
+      remember(records, sha);
+      setStatus('기기와 GitHub 기록이 같습니다.', 'ok');
+    } else if (action === 'create' && !Object.keys(data).length) {
+      setStatus('GitHub 연결 완료. 기록을 입력하면 자동 백업합니다.');
+    } else {
+      await push(sha);
+    }
+  } catch (error) {
+    if (error.status === 401) {
+      connected = false;
+      pendingConflict = null;
+      setStatus('GitHub 로그인이 필요합니다.', 'error');
+    } else if (error.status === 409) {
+      pendingConflict = null;
+      queued = true;
+      setStatus('원격 기록이 변경되어 다시 확인합니다.', 'error');
+    } else {
+      setStatus(error.message || '기록은 이 기기에 저장되어 있습니다. 연결을 확인해 주세요.', 'error');
+    }
+  } finally {
+    busy = false;
+    controls();
+    if (queued) {
+      queued = false;
+      scheduleSync();
+    }
+  }
+}
+
+async function restoreSession() {
+  controls();
+  try {
+    await cloud.me();
+    connected = true;
+    await syncRemote();
+  } catch (error) {
+    if (error.status !== 401) setStatus(error.message || 'GitHub 연결을 확인하세요.', 'error');
+    else setStatus('자동 백업을 사용하려면 GitHub로 로그인하세요.');
+  } finally { controls(); }
+}
+$('prev').onclick=()=>{let d=new Date(year,month-1,1);year=d.getFullYear();month=d.getMonth();render()};$('next').onclick=()=>{let d=new Date(year,month+1,1);year=d.getFullYear();month=d.getMonth();render()};$('today').onclick=()=>{now=new Date();year=now.getFullYear();month=now.getMonth();render()};$('github').onclick=()=>{$('gitPanel').hidden=!$('gitPanel').hidden};
+$('connect').onclick=()=>{try{cloud.login()}catch{setStatus('브라우저의 사이트 저장 설정을 확인하세요.','error')}};
+$('sync').onclick=()=>syncRemote();
+$('disconnect').onclick=()=>{
+  cloud.logout();
+  connected=false;
+  pendingConflict=null;
+  clearTimeout(syncTimer);
+  controls();
+  setStatus('GitHub 로그아웃했습니다.');
+};
+$('backup').onclick=()=>download('train-calendar-backup.json',JSON.stringify({format:'train-calendar',version:1,data},null,2));$('restore').onclick=()=>$('file').click();$('file').onchange=async()=>{try{let v=JSON.parse(await $('file').files[0].text()),next=v.format==='train-calendar'?v.data:v;if(!valid(next))throw Error();if(confirm('현재 내역을 백업 파일로 교체할까요?')){data=cleanData(next);persist();render()}}catch{alert('올바른 백업 파일이 아닙니다.')}$('file').value=''};
+$('downloadConflict').onclick=()=>$('backup').click();
+$('useRemote').onclick=()=>{if(!busy&&pendingConflict?.records&&confirm('GitHub 기록으로 현재 기기 기록을 교체할까요?'))syncRemote('remote')};
+$('useLocal').onclick=()=>{if(!busy&&pendingConflict&&confirm('현재 기기 기록을 GitHub에 저장할까요?'))syncRemote('local')};
+window.addEventListener('online',scheduleSync);
+render();
+restoreSession();
 </script></html>
 
